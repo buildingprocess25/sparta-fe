@@ -1470,6 +1470,76 @@ export const triggerMasterBranchSync = async (options?: {
     return result;
 };
 
+export type MasterStoreItem = {
+    code: string;
+    name: string;
+    branch_code: string;
+    branch_name: string | null;
+    sub_area: string | null;
+    brand: string | null;
+    ownership_type: string | null;
+    address: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    is_active: boolean;
+};
+
+export const fetchMasterStores = async (options?: {
+    branchName?: string;
+    branchCode?: string;
+    search?: string;
+    activeOnly?: boolean;
+}): Promise<{ status: string; data: MasterStoreItem[] }> => {
+    const base = API_URL.replace(/\/$/, "");
+    const params = new URLSearchParams();
+    if (options?.branchName) params.append("branchName", options.branchName);
+    if (options?.branchCode) params.append("branchCode", options.branchCode);
+    if (options?.search) params.append("search", options.search);
+    if (options?.activeOnly) params.append("activeOnly", "true");
+    const url = `${base}/api/master-data/stores${params.toString() ? `?${params}` : ""}`;
+    const res = await apiFetch(url, { headers: { "Content-Type": "application/json" } });
+    if (!res.ok) throw new Error("Gagal mengambil daftar master toko");
+    return res.json();
+};
+
+export const validateMasterStoreCode = async (
+    code: string
+): Promise<{
+    status: string;
+    data: {
+        valid: boolean;
+        existsInMaster: boolean;
+        isActive: boolean;
+        masterSynced: boolean;
+        store: MasterStoreItem | null;
+    };
+}> => {
+    const url = `${API_URL.replace(/\/$/, "")}/api/master-data/stores/${encodeURIComponent(code)}/validate`;
+    const res = await apiFetch(url, { headers: { "Content-Type": "application/json" } });
+    if (!res.ok) throw new Error("Gagal memvalidasi kode toko");
+    return res.json();
+};
+
+export const triggerMasterStoreSync = async (options?: {
+    fullSync?: boolean;
+}): Promise<{
+    status: string;
+    data: {
+        storesSynced: number;
+        syncedAt: string;
+    };
+}> => {
+    const url = `${API_URL.replace(/\/$/, "")}/api/master-data/sync-stores`;
+    const res = await apiFetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullSync: Boolean(options?.fullSync) })
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.message || "Gagal sinkronisasi master toko");
+    return result;
+};
+
 /** Submit / buat RAB baru.
  *  - Jika `asuransiFile` ada  kirim sebagai multipart/form-data (backend upload ke Drive).
  *  - Jika tidak ada file    kirim sebagai JSON (backward compatible).

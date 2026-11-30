@@ -12,7 +12,7 @@ import {
 import AppNavbar from '@/components/AppNavbar';
 import {
     fetchUserCabangList, createUserCabang, updateUserCabang, deleteUserCabang,
-    fetchMasterBranches, triggerMasterBranchSync, type MasterBranchItem
+    fetchMasterBranches, triggerMasterBranchSync, triggerMasterStoreSync, type MasterBranchItem
 } from '@/lib/api';
 import { BRANCH_TO_ULOK, getParentBranch } from '@/lib/constants';
 
@@ -51,6 +51,7 @@ export default function UsersPage() {
     const [users, setUsers] = useState<any[]>([]);
     const [masterBranches, setMasterBranches] = useState<MasterBranchItem[]>([]);
     const [isSyncingBranches, setIsSyncingBranches] = useState(false);
+    const [isSyncingStores, setIsSyncingStores] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [filterCabang, setFilterCabang] = useState('');
@@ -125,6 +126,19 @@ export default function UsersPage() {
             showToast(err.message || 'Gagal sinkronisasi master cabang.', 'error');
         } finally {
             setIsSyncingBranches(false);
+        }
+    };
+
+    const handleSyncStores = async () => {
+        if (!canEditUsers || isSyncingStores) return;
+        setIsSyncingStores(true);
+        try {
+            const res = await triggerMasterStoreSync();
+            showToast(`Sinkronisasi selesai: ${res.data.storesSynced} toko.`, 'success');
+        } catch (err: any) {
+            showToast(err.message || 'Gagal sinkronisasi master toko.', 'error');
+        } finally {
+            setIsSyncingStores(false);
         }
     };
 
@@ -304,7 +318,7 @@ export default function UsersPage() {
                     </div>
                     {/* Tambah User & Sync Cabang untuk Super Human atau Store & Branch Controlling */}
                     {canEditUsers && (
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
                             <Button
                                 type="button"
                                 onClick={handleSyncBranches}
@@ -313,6 +327,15 @@ export default function UsersPage() {
                             >
                                 <RefreshCw className={`w-4 h-4 mr-2 ${isSyncingBranches ? 'animate-spin' : ''}`} />
                                 {isSyncingBranches ? 'Menyinkronkan...' : 'Sync Cabang'}
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={handleSyncStores}
+                                disabled={isSyncingStores}
+                                className="bg-white border-2 border-emerald-600 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-xl h-10 px-4 font-bold shrink-0"
+                            >
+                                <RefreshCw className={`w-4 h-4 mr-2 ${isSyncingStores ? 'animate-spin' : ''}`} />
+                                {isSyncingStores ? 'Menyinkronkan...' : 'Sync Toko'}
                             </Button>
                             <Button onClick={openAddForm} className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm h-10 px-5 font-bold shrink-0">
                                 <Plus className="w-4 h-4 mr-2" />
