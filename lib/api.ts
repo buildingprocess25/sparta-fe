@@ -1426,6 +1426,50 @@ export const deleteUserCabang = async (id: number) => {
     return result;
 };
 
+export type MasterBranchItem = {
+    code: string;
+    name: string;
+    address: string | null;
+    area_code: string | null;
+    is_active: boolean;
+    aliases: string[];
+};
+
+export const fetchMasterBranches = async (options?: {
+    activeOnly?: boolean;
+}): Promise<{ status: string; data: MasterBranchItem[] }> => {
+    const base = API_URL.replace(/\/$/, "");
+    const params = new URLSearchParams();
+    if (options?.activeOnly) params.append("activeOnly", "true");
+    const url = `${base}/api/master-data/branches${params.toString() ? `?${params}` : ""}`;
+    const res = await apiFetch(url, { headers: { "Content-Type": "application/json" } });
+    if (!res.ok) throw new Error("Gagal mengambil daftar master cabang");
+    return res.json();
+};
+
+export const triggerMasterBranchSync = async (options?: {
+    fullSync?: boolean;
+}): Promise<{
+    status: string;
+    data: {
+        areasSynced: number;
+        branchesSynced: number;
+        syncedAt: string;
+        backfilledCount: number;
+        unmappedBranches: string[];
+    };
+}> => {
+    const url = `${API_URL.replace(/\/$/, "")}/api/master-data/sync-branches`;
+    const res = await apiFetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullSync: Boolean(options?.fullSync) })
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.message || "Gagal sinkronisasi master cabang");
+    return result;
+};
+
 /** Submit / buat RAB baru.
  *  - Jika `asuransiFile` ada  kirim sebagai multipart/form-data (backend upload ke Drive).
  *  - Jika tidak ada file    kirim sebagai JSON (backward compatible).

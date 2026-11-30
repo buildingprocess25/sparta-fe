@@ -7,11 +7,12 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
-    Users, Search, Plus, Edit2, Trash2, ArrowLeft, Loader2, Save, X, AlertTriangle
+    Users, Search, Plus, Edit2, Trash2, ArrowLeft, Loader2, Save, X, AlertTriangle, RefreshCw
 } from 'lucide-react';
 import AppNavbar from '@/components/AppNavbar';
 import {
-    fetchUserCabangList, createUserCabang, updateUserCabang, deleteUserCabang
+    fetchUserCabangList, createUserCabang, updateUserCabang, deleteUserCabang,
+    fetchMasterBranches, triggerMasterBranchSync, type MasterBranchItem
 } from '@/lib/api';
 import { BRANCH_TO_ULOK, getParentBranch } from '@/lib/constants';
 
@@ -48,6 +49,8 @@ export default function UsersPage() {
 
     // --- DATA ---
     const [users, setUsers] = useState<any[]>([]);
+    const [masterBranches, setMasterBranches] = useState<MasterBranchItem[]>([]);
+    const [isSyncingBranches, setIsSyncingBranches] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [filterCabang, setFilterCabang] = useState('');
@@ -92,8 +95,38 @@ export default function UsersPage() {
         }
 
         setUserInfo({ name: namaLengkap.toUpperCase(), role, cabang, email });
+        loadMasterBranches();
         loadUsers(searchQuery, isHO && !isSuperHuman && !isRegionalManager ? 'HEAD OFFICE' : filterCabang, filterJabatan);
     }, [user, router]);
+
+    const loadMasterBranches = async () => {
+        try {
+            const res = await fetchMasterBranches({ activeOnly: true });
+            if (Array.isArray(res.data) && res.data.length > 0) {
+                setMasterBranches(res.data);
+            }
+        } catch {
+            // Fallback ke CABANG_OPTIONS bila master cabang belum tersinkronisasi
+        }
+    };
+
+    const handleSyncBranches = async () => {
+        if (!canEditUsers || isSyncingBranches) return;
+        setIsSyncingBranches(true);
+        try {
+            const res = await triggerMasterBranchSync();
+            await Promise.all([loadMasterBranches(), loadUsers(searchQuery, filterCabang, filterJabatan)]);
+            const unmappedCount = res.data.unmappedBranches?.length ?? 0;
+            const summaryMsg = unmappedCount > 0
+                ? `Sinkronisasi selesai: ${res.data.branchesSynced} cabang, ${unmappedCount} nama belum terpetakan.`
+                : `Sinkronisasi selesai: ${res.data.branchesSynced} cabang.`;
+            showToast(summaryMsg, 'success');
+        } catch (err: any) {
+            showToast(err.message || 'Gagal sinkronisasi master cabang.', 'error');
+        } finally {
+            setIsSyncingBranches(false);
+        }
+    };
 
     const showToast = (msg: string, type: 'success' | 'error') => {
         setToast({ msg, type });
@@ -269,12 +302,23 @@ export default function UsersPage() {
                             <p className="text-sm text-slate-600">Kelola akses aplikasi dan cakupan cabang</p>
                         </div>
                     </div>
-                    {/* Tambah User untuk Super Human atau Store & Branch Controlling */}
+                    {/* Tambah User & Sync Cabang untuk Super Human atau Store & Branch Controlling */}
                     {canEditUsers && (
-                        <Button onClick={openAddForm} className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm h-10 px-5 font-bold shrink-0">
-                            <Plus className="w-4 h-4 mr-2" />
-                            Tambah User
-                        </Button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            <Button
+                                type="button"
+                                onClick={handleSyncBranches}
+                                disabled={isSyncingBranches}
+                                className="bg-white border-2 border-blue-600 text-blue-600 hover:bg-blue-600 hover:text-white rounded-xl h-10 px-4 font-bold shrink-0"
+                            >
+                                <RefreshCw className={`w-4 h-4 mr-2 ${isSyncingBranches ? 'animate-spin' : ''}`} />
+                                {isSyncingBranches ? 'Menyinkronkan...' : 'Sync Cabang'}
+                            </Button>
+                            <Button onClick={openAddForm} className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm h-10 px-5 font-bold shrink-0">
+                                <Plus className="w-4 h-4 mr-2" />
+                                Tambah User
+                            </Button>
+                        </div>
                     )}
                     {!canEditUsers && user?.isHO && (
                         <span className="text-xs font-bold bg-amber-600 text-white px-3 py-1.5 rounded-full">
@@ -386,7 +430,7 @@ export default function UsersPage() {
                                         </td>
                                         <td className="px-6 py-4">
                                             <Badge className="bg-slate-800 text-white font-bold px-2.5 py-0.5">
-                                                {u.cabang}
+                                                {u.branch_code ? `${u.cabang} (${u.branch_code})` : u.cabang}
                                             </Badge>
                                         </td>
                                         <td className="px-6 py-4">
@@ -453,9 +497,20 @@ export default function UsersPage() {
                                     className="w-full p-2.5 bg-white border-2 border-slate-300 rounded-xl text-sm focus:outline-none focus:border-blue-600"
                                 >
                                     <option value="">-- Pilih Cabang --</option>
-                                    {CABANG_OPTIONS.map(c => (
-                                        <option key={c} value={c}>{c}</option>
-                                    ))}
+                                    {masterBranches.length > 0 ? (
+                                        <>
+                                            {formData.cabang && !masterBranches.some(b => b.name.toUpperCase() === formData.cabang.toUpperCase()) && (
+                                                <option value={formData.cabang}>{formData.cabang}</option>
+                                            )}
+                                            {masterBranches.map(b => (
+                                                <option key={b.code} value={b.name}>{b.name} ({b.code})</option>
+                                            ))}
+                                        </>
+                                    ) : (
+                                        CABANG_OPTIONS.map(c => (
+                                            <option key={c} value={c}>{c}</option>
+                                        ))
+                                    )}
                                 </select>
                             </div>
 
