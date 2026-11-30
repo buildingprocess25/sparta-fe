@@ -619,10 +619,20 @@ function PICOpnameView({ userInfo }: { userInfo: { name: string; role: string; c
 
         setIsSubmitting(true);
         try {
-            // Deduplicate opname items by id_rab_item (take latest)
+            const rabItemByKey = new Map(rabItems.map(r => [getWorkItemKey(r), r]));
+
+            // Deduplicate opname items by source key (take latest), skip orphan items without a valid RAB/IL reference
             const latestOpnames = new Map<string, OpnameItem>();
             existingOpname.forEach(item => {
                 const itemKey = getOpnameItemKey(item);
+                const rabRef = rabItemByKey.get(itemKey);
+                if (!rabRef) return;
+
+                const sourceId = rabRef.source_type === "IL"
+                    ? Number(item.id_instruksi_lapangan_item)
+                    : Number(item.id_rab_item);
+                if (!Number.isInteger(sourceId) || sourceId <= 0) return;
+
                 if (!latestOpnames.has(itemKey) || Number(item.id) > Number(latestOpnames.get(itemKey)!.id)) {
                     latestOpnames.set(itemKey, item);
                 }
@@ -652,8 +662,9 @@ function PICOpnameView({ userInfo }: { userInfo: { name: string; role: string; c
                 };
             });
 
-            const opnameFinalId = Array.from(latestOpnames.values())[0]?.id_opname_final;
-            if (!opnameFinalId) {
+            const opnameFinalId = Array.from(latestOpnames.values())[0]?.id_opname_final
+                ?? existingOpname.find(o => o.id_opname_final)?.id_opname_final;
+            if (!opnameFinalId || opnameItemsData.length === 0) {
                 throw new Error('ID Opname tidak ditemukan. Simpan item opname terlebih dahulu sebelum finalisasi Kerja Tambah Kurang.');
             }
 
