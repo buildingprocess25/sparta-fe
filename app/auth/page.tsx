@@ -84,6 +84,8 @@ function LoginPageContent() {
         return "Akun Anda belum memiliki akses ke SPARTA Building.";
       case "user_not_found":
         return "Akun Anda belum terdaftar di SPARTA Building. Hubungi admin.";
+      case "user_inactive":
+        return "Akun Anda sedang dinonaktifkan. Hubungi admin.";
       case "sso_server_error":
         return "Terjadi kendala saat memverifikasi login SSO. Silakan coba lagi.";
       default:
