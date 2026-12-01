@@ -2812,8 +2812,9 @@ function DashboardPageContent() {
 
     const handleLogout = () => {
         sessionStorage.clear();
-        const isLocal = typeof window !== 'undefined' && window.location.hostname === 'localhost';
-        const ssoUrl = isLocal ? (process.env.NEXT_PUBLIC_SSO_URL || 'http://localhost:5173') : 'https://sparta-alfamart.web.id';
+        const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+        const configuredSsoUrl = process.env.NEXT_PUBLIC_SSO_PORTAL_URL || process.env.NEXT_PUBLIC_SSO_URL;
+        const ssoUrl = configuredSsoUrl || (isLocal ? 'http://localhost:5173' : 'https://sparta-alfamart.web.id');
         window.location.href = ssoUrl;
     };
 

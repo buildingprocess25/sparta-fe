@@ -27,7 +27,7 @@ import {
   STORE_BRANCH_CONTROLLING_ROLE,
   DIRECTOR_CONTRACTOR_ROLE,
 } from '@/lib/constants';
-import { storeApiAuthSession } from '@/lib/api';
+import { apiFetch, storeApiAuthSession } from '@/lib/api';
 
 // URL Google Apps Script tetap di sini karena spesifik hanya untuk file ini (logging)
 const APPS_SCRIPT_POST_URL = "https://script.google.com/macros/s/AKfycbzPubDTa7E2gT5HeVLv9edAcn1xaTiT3J4BtAVYqaqiFAvFtp1qovTXpqpm-VuNOxQJ/exec";
@@ -111,7 +111,7 @@ function LoginPageContent() {
       const cleanBaseUrl = API_URL.replace(/\/$/, "");
       const resolveEndpoint = `${cleanBaseUrl}/api/auth/sso/resolve`;
 
-      const response = await fetch(resolveEndpoint, {
+      const response = await apiFetch(resolveEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ payload }),
@@ -265,7 +265,7 @@ function LoginPageContent() {
       const cleanBaseUrl = API_URL.replace(/\/$/, "");
       const loginEndpoint = `${cleanBaseUrl}/api/auth/login`;
 
-      const response = await fetch(loginEndpoint, {
+      const response = await apiFetch(loginEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email_sat: email, cabang: password }),
@@ -324,7 +324,7 @@ function LoginPageContent() {
       const cleanBaseUrl = API_URL.replace(/\/$/, "");
       const verifyEndpoint = `${cleanBaseUrl}/api/auth/verify-otp`;
 
-      const response = await fetch(verifyEndpoint, {
+      const response = await apiFetch(verifyEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -384,7 +384,7 @@ function LoginPageContent() {
         ? { payload: pendingLoginData?.sso_payload, cabang: loginCabang, user_cabang_id: role.id }
         : { email_sat: loginEmail, cabang: loginCabang, user_cabang_id: role.id };
 
-    const response = await fetch(endpoint, {
+    const response = await apiFetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(bodyData),
