@@ -14,6 +14,8 @@ export interface UserSession {
   namaLengkap: string;
   namaPt: string;
   alamatCabang: string;
+  spartaUserId?: string;
+  employeeId?: string;
   /** Array of roles (split by comma & uppercased) */
   roles: string[];
   /** true jika cabang === "HEAD OFFICE" */
@@ -172,6 +174,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       sessionStorage.getItem('nama_lengkap') || email.split('@')[0];
     const namaPt = sessionStorage.getItem('nama_pt') || '';
     const alamatCabang = sessionStorage.getItem('alamat_cabang') || '';
+    const spartaUserId = sessionStorage.getItem('sparta_user_id') || undefined;
+    const employeeId = sessionStorage.getItem('employee_id') || undefined;
 
     // If not authenticated → redirect to login
     if (!authenticated || !role) {
@@ -198,6 +202,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       namaLengkap,
       namaPt,
       alamatCabang,
+      spartaUserId,
+      employeeId,
       roles,
       isHO,
       isSuperHuman,

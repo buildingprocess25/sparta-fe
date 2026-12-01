@@ -27,7 +27,7 @@ import {
   STORE_BRANCH_CONTROLLING_ROLE,
   DIRECTOR_CONTRACTOR_ROLE,
 } from '@/lib/constants';
-import { storeApiAuthSession } from '@/lib/api';
+import { apiFetch, storeApiAuthSession } from '@/lib/api';
 
 // URL Google Apps Script tetap di sini karena spesifik hanya untuk file ini (logging)
 const APPS_SCRIPT_POST_URL = "https://script.google.com/macros/s/AKfycbzPubDTa7E2gT5HeVLv9edAcn1xaTiT3J4BtAVYqaqiFAvFtp1qovTXpqpm-VuNOxQJ/exec";
@@ -72,12 +72,33 @@ function LoginPageContent() {
 
   const searchParams = useSearchParams();
 
+  const getSsoErrorMessage = (errorCode: string) => {
+    switch (errorCode) {
+      case "invalid_sso_token":
+        return "Tautan login SSO tidak valid. Silakan masuk ulang dari Portal SPARTA.";
+      case "sso_exchange_failed":
+        return "Sesi login dari Portal SPARTA sudah kedaluwarsa. Silakan ulangi dari Portal.";
+      case "sso_no_email":
+        return "Data akun dari Portal SPARTA tidak lengkap. Hubungi admin.";
+      case "sso_no_access":
+        return "Akun Anda belum memiliki akses ke SPARTA Building.";
+      case "user_not_found":
+        return "Akun Anda belum terdaftar di SPARTA Building. Hubungi admin.";
+      case "user_inactive":
+        return "Akun Anda sedang dinonaktifkan. Hubungi admin.";
+      case "sso_server_error":
+        return "Terjadi kendala saat memverifikasi login SSO. Silakan coba lagi.";
+      default:
+        return "Gagal masuk via SSO. Silakan coba lagi.";
+    }
+  };
+
   useEffect(() => {
     const ssoPayload = searchParams.get("sso_payload");
     const ssoError = searchParams.get("error");
     
     if (ssoError) {
-      setMessage({ text: "Gagal masuk via SSO. Silakan coba lagi.", type: "error" });
+      setMessage({ text: getSsoErrorMessage(ssoError), type: "error" });
     } else if (ssoPayload) {
       handleSsoResolve(ssoPayload);
     }
@@ -90,7 +111,7 @@ function LoginPageContent() {
       const cleanBaseUrl = API_URL.replace(/\/$/, "");
       const resolveEndpoint = `${cleanBaseUrl}/api/auth/sso/resolve`;
 
-      const response = await fetch(resolveEndpoint, {
+      const response = await apiFetch(resolveEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ payload }),
@@ -190,6 +211,8 @@ function LoginPageContent() {
     const emailFromAPI = (result?.data?.email_sat || fallbackEmail).trim();
     const namaPtFromAPI = (result?.data?.nama_pt || "").trim();
     const coverageFromAPI = Array.isArray(result?.data?.coverage) ? result.data.coverage : [];
+    const spartaUserIdFromAPI = typeof result?.data?.sparta_user_id === "string" ? result.data.sparta_user_id.trim() : "";
+    const employeeIdFromAPI = typeof result?.data?.employee_id === "string" ? result.data.employee_id.trim() : "";
 
     let mappedRole = normalizeJabatanRole(jabatanFromAPI);
     let sessionCabang = cabangFromAPI;
@@ -198,6 +221,16 @@ function LoginPageContent() {
 
     sessionStorage.setItem("nama_lengkap", namaLengkapFromAPI);
     sessionStorage.setItem("userRole", mappedRole);
+    if (spartaUserIdFromAPI) {
+      sessionStorage.setItem("sparta_user_id", spartaUserIdFromAPI);
+    } else {
+      sessionStorage.removeItem("sparta_user_id");
+    }
+    if (employeeIdFromAPI) {
+      sessionStorage.setItem("employee_id", employeeIdFromAPI);
+    } else {
+      sessionStorage.removeItem("employee_id");
+    }
 
     setMessage({ text: "Login berhasil! Mengalihkan...", type: "success" });
 
@@ -232,7 +265,7 @@ function LoginPageContent() {
       const cleanBaseUrl = API_URL.replace(/\/$/, "");
       const loginEndpoint = `${cleanBaseUrl}/api/auth/login`;
 
-      const response = await fetch(loginEndpoint, {
+      const response = await apiFetch(loginEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email_sat: email, cabang: password }),
@@ -291,7 +324,7 @@ function LoginPageContent() {
       const cleanBaseUrl = API_URL.replace(/\/$/, "");
       const verifyEndpoint = `${cleanBaseUrl}/api/auth/verify-otp`;
 
-      const response = await fetch(verifyEndpoint, {
+      const response = await apiFetch(verifyEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -351,7 +384,7 @@ function LoginPageContent() {
         ? { payload: pendingLoginData?.sso_payload, cabang: loginCabang, user_cabang_id: role.id }
         : { email_sat: loginEmail, cabang: loginCabang, user_cabang_id: role.id };
 
-    const response = await fetch(endpoint, {
+    const response = await apiFetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(bodyData),
@@ -364,8 +397,8 @@ function LoginPageContent() {
         if (result?.data?.requires_otp) {
           setOtpToken(result.data.otp_token || "");
           setOtpLoginData({
-            email: result?.data?.email_sat || pendingLoginData.email,
-            cabang: result?.data?.cabang || pendingLoginData.cabang,
+            email: result?.data?.email_sat || loginEmail,
+            cabang: result?.data?.cabang || loginCabang,
             user_cabang_id: result?.data?.user_cabang_id || role.id
           });
           setOtpCode("");
@@ -376,7 +409,7 @@ function LoginPageContent() {
           return;
         }
 
-        await processLoginSuccess(result, pendingLoginData.email, pendingLoginData.cabang);
+        await processLoginSuccess(result, loginEmail, loginCabang);
         return;
       }
 
