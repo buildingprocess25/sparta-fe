@@ -188,7 +188,8 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
         const mapSpkRelease: Record<string, number> = {};
         const mapST: Record<string, number> = {};
         const mapHabisDurasi: Record<string, number> = {};
-        const now = new Date();
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
         baseLabels.forEach(l => {
             mapSpkRelease[l] = 0;
@@ -200,39 +201,40 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
             const branchLabel = getBranchName(p.toko?.cabang, !!isSuperAdmin);
             if (!baseLabels.includes(branchLabel)) return;
 
+            const hasST = Boolean(p.berkas_serah_terima && p.berkas_serah_terima.length > 0);
+
             p.spk?.forEach((s: any) => {
                 const dateApproved = s.waktu_persetujuan || s.updated_at;
                 if (dateApproved && ['APPROVED', 'ACTIVE', 'AKTIF', 'SPK_APPROVED', 'SELESAI', 'DISETUJUI'].includes(String(s.status).toUpperCase())) {
                     const d = new Date(dateApproved);
-                    if (!cutoff || d >= cutoff) {
+                    if (!isNaN(d.getTime()) && (!cutoff || d >= cutoff)) {
                         mapSpkRelease[branchLabel] = (mapSpkRelease[branchLabel] || 0) + 1;
 
-                        // Cek Habis Durasi
-                        // Menghitung semua spk yang habis durasi per hari ini, tidak peduli sudah serah terima atau belum.
-                        // Menggunakan waktu_selesai asli dari DB sebagai base date
-                        const baseEndDate = s.waktu_selesai || s.created_at || s.waktu_persetujuan;
-                        if (baseEndDate) {
-                            const targetDate = new Date(baseEndDate);
-                            if (!isNaN(targetDate.getTime())) {
-                                // Tambahkan total hari dari adendum/pertambahan SPK yang di-approve
-                                const tsArray = s.pertambahan_spk || [];
-                                const tsDays = tsArray.reduce((acc: number, curr: any) => {
-                                    if(['APPROVED', 'DISETUJUI', 'DISETUJUI BM'].includes(String(curr.status_persetujuan || '').toUpperCase())) {
-                                        return acc + (Number(curr.pertambahan_hari) || 0);
+                        // Cek Habis Durasi hanya untuk proyek yang belum Serah Terima
+                        if (!hasST) {
+                            const baseEndDate = s.waktu_selesai || s.created_at || s.waktu_persetujuan;
+                            if (baseEndDate) {
+                                const targetDate = new Date(baseEndDate);
+                                if (!isNaN(targetDate.getTime())) {
+                                    const tsArray = s.pertambahan_spk || [];
+                                    const tsDays = tsArray.reduce((acc: number, curr: any) => {
+                                        if (['APPROVED', 'DISETUJUI', 'DISETUJUI BM'].includes(String(curr.status_persetujuan || '').toUpperCase())) {
+                                            return acc + (Number(curr.pertambahan_hari) || 0);
+                                        }
+                                        return acc;
+                                    }, 0);
+
+                                    if (!s.waktu_selesai) {
+                                        const durasi = Number(s.durasi) || 0;
+                                        targetDate.setDate(targetDate.getDate() + durasi);
                                     }
-                                    return acc;
-                                }, 0);
 
-                                // Jika waktu_selesai tidak ada, fallback hitung manual durasi
-                                if (!s.waktu_selesai) {
-                                    const durasi = Number(s.durasi) || 0;
-                                    targetDate.setDate(targetDate.getDate() + durasi);
-                                }
+                                    targetDate.setDate(targetDate.getDate() + tsDays);
+                                    targetDate.setHours(0, 0, 0, 0);
 
-                                targetDate.setDate(targetDate.getDate() + tsDays);
-
-                                if (now > targetDate) {
-                                    mapHabisDurasi[branchLabel] = (mapHabisDurasi[branchLabel] || 0) + 1;
+                                    if (targetDate.getTime() < today.getTime()) {
+                                        mapHabisDurasi[branchLabel] = (mapHabisDurasi[branchLabel] || 0) + 1;
+                                    }
                                 }
                             }
                         }
@@ -244,7 +246,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
                 const dST = st.created_at;
                 if (dST) {
                     const d = new Date(dST);
-                    if (!cutoff || d >= cutoff) {
+                    if (!isNaN(d.getTime()) && (!cutoff || d >= cutoff)) {
                         mapST[branchLabel] = (mapST[branchLabel] || 0) + 1;
                     }
                 }
@@ -255,9 +257,16 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
         const labels = Array.from(labelsSet)
             .filter(l => !['TERISI', 'TESTING'].includes(l.toUpperCase()))
             .sort((a, b) => {
-                const sumA = (mapSpkRelease[a] || 0) + (mapST[a] || 0) + (mapHabisDurasi[a] || 0);
-                const sumB = (mapSpkRelease[b] || 0) + (mapST[b] || 0) + (mapHabisDurasi[b] || 0);
-                return sumB - sumA;
+                const releaseDiff = (mapSpkRelease[b] || 0) - (mapSpkRelease[a] || 0);
+                if (releaseDiff !== 0) return releaseDiff;
+
+                const habisDiff = (mapHabisDurasi[b] || 0) - (mapHabisDurasi[a] || 0);
+                if (habisDiff !== 0) return habisDiff;
+
+                const stDiff = (mapST[b] || 0) - (mapST[a] || 0);
+                if (stDiff !== 0) return stDiff;
+
+                return a.localeCompare(b);
             });
 
         return {
