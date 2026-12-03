@@ -9,7 +9,10 @@ import {
     Title,
     Tooltip,
     Legend,
-    Filler
+    Filler,
+    type ChartOptions,
+    type Plugin,
+    type TooltipItem
 } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -24,6 +27,62 @@ const normalizeChartBranch = (branch?: string | null): string =>
 
 const uniqueChartBranches = (branches: Array<string | null | undefined>): string[] =>
     Array.from(new Set(branches.map(normalizeChartBranch).filter(Boolean))).sort();
+
+const calcCappedPercent = (numerator: number, denominator: number): number | null => {
+    if (denominator <= 0) return null;
+    return Math.min(100, Math.max(0, (numerator / denominator) * 100));
+};
+
+const formatPercentOneDecimal = (numerator: number, denominator: number): string => {
+    const pct = calcCappedPercent(numerator, denominator);
+    if (pct === null) return '-';
+    return `${pct.toFixed(1).replace('.', ',')}%`;
+};
+
+const spkReleasePercentPlugin: Plugin<'bar'> = {
+    id: 'spkReleasePercentLabels',
+    afterDatasetsDraw(chart) {
+        const { ctx, data, scales } = chart;
+        const xScale = scales.x;
+        const yScale = scales.y;
+        if (!xScale || !yScale) return;
+
+        const habisData = data.datasets[1]?.data ?? [];
+        const stData = data.datasets[2]?.data ?? [];
+        const labelCount = data.labels?.length ?? 0;
+
+        ctx.save();
+        ctx.font = '700 10px Geist, sans-serif';
+        ctx.fillStyle = '#6d28d9';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+
+        for (let i = 0; i < labelCount; i++) {
+            const habis = Number(habisData[i] ?? 0);
+            const st = Number(stData[i] ?? 0);
+            const pct = calcCappedPercent(st, habis);
+            if (pct === null) continue;
+
+            let minY = yScale.getPixelForValue(0);
+            let hasVisibleBar = false;
+            for (let dsIdx = 0; dsIdx < data.datasets.length; dsIdx++) {
+                if (!chart.isDatasetVisible(dsIdx)) continue;
+                const barEl = chart.getDatasetMeta(dsIdx).data[i];
+                if (barEl && typeof barEl.y === 'number' && !Number.isNaN(barEl.y)) {
+                    minY = Math.min(minY, barEl.y);
+                    hasVisibleBar = true;
+                }
+            }
+            if (!hasVisibleBar) continue;
+
+            const xPos = xScale.getPixelForValue(i);
+            const pctText = `${Math.round(pct)}%`;
+            ctx.fillText(pctText, xPos, minY - 6);
+        }
+
+        ctx.restore();
+    },
+};
 
 interface DashboardChartsProps {
     projects: DashboardData[];
@@ -188,7 +247,8 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
         const mapSpkRelease: Record<string, number> = {};
         const mapST: Record<string, number> = {};
         const mapHabisDurasi: Record<string, number> = {};
-        const now = new Date();
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
         baseLabels.forEach(l => {
             mapSpkRelease[l] = 0;
@@ -204,36 +264,60 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
                 const dateApproved = s.waktu_persetujuan || s.updated_at;
                 if (dateApproved && ['APPROVED', 'ACTIVE', 'AKTIF', 'SPK_APPROVED', 'SELESAI', 'DISETUJUI'].includes(String(s.status).toUpperCase())) {
                     const d = new Date(dateApproved);
-                    if (!cutoff || d >= cutoff) {
+                    if (!isNaN(d.getTime()) && (!cutoff || d >= cutoff)) {
                         mapSpkRelease[branchLabel] = (mapSpkRelease[branchLabel] || 0) + 1;
 
-                        // Cek Habis Durasi
-                        // Menghitung semua spk yang habis durasi per hari ini, tidak peduli sudah serah terima atau belum.
-                        // Menggunakan waktu_selesai asli dari DB sebagai base date
-                        const baseEndDate = s.waktu_selesai || s.created_at || s.waktu_persetujuan;
-                        if (baseEndDate) {
-                            const targetDate = new Date(baseEndDate);
-                            if (!isNaN(targetDate.getTime())) {
-                                // Tambahkan total hari dari adendum/pertambahan SPK yang di-approve
-                                const tsArray = s.pertambahan_spk || [];
-                                const tsDays = tsArray.reduce((acc: number, curr: any) => {
-                                    if(['APPROVED', 'DISETUJUI', 'DISETUJUI BM'].includes(String(curr.status_persetujuan || '').toUpperCase())) {
-                                        return acc + (Number(curr.pertambahan_hari) || 0);
+                        type ExtensionItem = {
+                            status_persetujuan?: string;
+                            tanggal_spk_akhir_setelah_perpanjangan?: string;
+                            pertambahan_hari?: number | string;
+                        };
+                        const approvedExtensions = ((s.pertambahan_spk || []) as ExtensionItem[]).filter((curr) =>
+                            ['APPROVED', 'DISETUJUI', 'DISETUJUI BM'].includes(String(curr.status_persetujuan || '').toUpperCase())
+                        );
+
+                        let targetDate: Date | null = null;
+                        if (approvedExtensions.length > 0) {
+                            const latestExtensionDate = approvedExtensions
+                                .map((curr) => {
+                                    const raw = curr.tanggal_spk_akhir_setelah_perpanjangan;
+                                    if (!raw) return null;
+                                    const parsed = new Date(raw);
+                                    return !isNaN(parsed.getTime()) ? parsed : null;
+                                })
+                                .filter((dt): dt is Date => dt !== null)
+                                .sort((a, b) => b.getTime() - a.getTime())[0];
+
+                            if (latestExtensionDate) {
+                                targetDate = new Date(latestExtensionDate.getTime());
+                            }
+                        }
+
+                        if (!targetDate) {
+                            const baseEndDate = s.waktu_selesai || s.created_at || s.waktu_persetujuan;
+                            if (baseEndDate) {
+                                const parsedBase = new Date(baseEndDate);
+                                if (!isNaN(parsedBase.getTime())) {
+                                    if (!s.waktu_selesai) {
+                                        const durasi = Number(s.durasi) || 0;
+                                        parsedBase.setDate(parsedBase.getDate() + durasi);
                                     }
-                                    return acc;
-                                }, 0);
-
-                                // Jika waktu_selesai tidak ada, fallback hitung manual durasi
-                                if (!s.waktu_selesai) {
-                                    const durasi = Number(s.durasi) || 0;
-                                    targetDate.setDate(targetDate.getDate() + durasi);
+                                    const tsDays = approvedExtensions.reduce(
+                                        (acc, curr) => acc + (Number(curr.pertambahan_hari) || 0),
+                                        0
+                                    );
+                                    if (tsDays > 0) {
+                                        parsedBase.setDate(parsedBase.getDate() + tsDays);
+                                    }
+                                    targetDate = parsedBase;
                                 }
+                            }
+                        }
 
-                                targetDate.setDate(targetDate.getDate() + tsDays);
-
-                                if (now > targetDate) {
-                                    mapHabisDurasi[branchLabel] = (mapHabisDurasi[branchLabel] || 0) + 1;
-                                }
+                        if (targetDate) {
+                            targetDate.setHours(0, 0, 0, 0);
+                            if (targetDate.getTime() < today.getTime()) {
+                                mapHabisDurasi[branchLabel] = (mapHabisDurasi[branchLabel] || 0) + 1;
                             }
                         }
                     }
@@ -244,7 +328,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
                 const dST = st.created_at;
                 if (dST) {
                     const d = new Date(dST);
-                    if (!cutoff || d >= cutoff) {
+                    if (!isNaN(d.getTime()) && (!cutoff || d >= cutoff)) {
                         mapST[branchLabel] = (mapST[branchLabel] || 0) + 1;
                     }
                 }
@@ -255,9 +339,16 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
         const labels = Array.from(labelsSet)
             .filter(l => !['TERISI', 'TESTING'].includes(l.toUpperCase()))
             .sort((a, b) => {
-                const sumA = (mapSpkRelease[a] || 0) + (mapST[a] || 0) + (mapHabisDurasi[a] || 0);
-                const sumB = (mapSpkRelease[b] || 0) + (mapST[b] || 0) + (mapHabisDurasi[b] || 0);
-                return sumB - sumA;
+                const releaseDiff = (mapSpkRelease[b] || 0) - (mapSpkRelease[a] || 0);
+                if (releaseDiff !== 0) return releaseDiff;
+
+                const habisDiff = (mapHabisDurasi[b] || 0) - (mapHabisDurasi[a] || 0);
+                if (habisDiff !== 0) return habisDiff;
+
+                const stDiff = (mapST[b] || 0) - (mapST[a] || 0);
+                if (stDiff !== 0) return stDiff;
+
+                return a.localeCompare(b);
             });
 
         return {
@@ -269,6 +360,16 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
             ]
         };
     }, [projects, filterSt, baseLabels, isSuperAdmin, selectedBranch]);
+
+    const spkReleaseSummary = useMemo(() => {
+        const habisData = (dataSpkRelease.datasets[1]?.data as number[]) || [];
+        const stData = (dataSpkRelease.datasets[2]?.data as number[]) || [];
+        const totalHabis = habisData.reduce((acc, val) => acc + (Number(val) || 0), 0);
+        const totalSt = stData.reduce((acc, val) => acc + (Number(val) || 0), 0);
+        return {
+            stPercent: formatPercentOneDecimal(totalSt, totalHabis),
+        };
+    }, [dataSpkRelease]);
 
     // --- CHART D: Nilai SPK vs Nilai Grand Opname Final ---
     const dataNilai = useMemo(() => {
@@ -332,6 +433,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
     const commonOptions = {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: 'index' as const, intersect: false },
         plugins: {
             legend: { position: 'top' as const, labels: { font: { family: 'Geist' }, usePointStyle: true, padding: 20 } },
             tooltip: { backgroundColor: '#1e293b', padding: 12, titleFont: { family: 'Geist' }, bodyFont: { family: 'Geist' } }
@@ -340,6 +442,34 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
             y: { beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { font: { family: 'Geist' } } },
             x: { grid: { display: false }, ticks: { font: { family: 'Geist' } } }
         }
+    };
+
+    const spkReleaseOptions: ChartOptions<'bar'> = {
+        ...commonOptions,
+        plugins: {
+            ...commonOptions.plugins,
+            tooltip: {
+                ...commonOptions.plugins.tooltip,
+                callbacks: {
+                    afterBody: (items: TooltipItem<'bar'>[]) => {
+                        const first = items[0];
+                        if (!first) return [];
+                        const idx = first.dataIndex;
+                        const datasets = first.chart.data.datasets;
+                        const habis = Number(datasets[1]?.data?.[idx] ?? 0);
+                        const st = Number(datasets[2]?.data?.[idx] ?? 0);
+                        return ['', `Serah Terima: ${formatPercentOneDecimal(st, habis)}`];
+                    },
+                },
+            },
+        },
+        scales: {
+            ...commonOptions.scales,
+            y: {
+                ...commonOptions.scales.y,
+                grace: '14%',
+            },
+        },
     };
 
     const currencyOptions = {
@@ -419,13 +549,16 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
             <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-200 elegant-shadow w-full">
                 <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-4">
                     <h3 className="font-bold text-xl text-slate-800 tracking-tight">SPK vs serah terima</h3>
-                    <div className="flex flex-col sm:flex-row items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-full bg-violet-600 px-3 py-1 text-xs font-bold text-white">
+                            ST {spkReleaseSummary.stPercent}
+                        </span>
                         <FilterDropdown value={filterSt} onChange={setFilterSt} />
                     </div>
                 </div>
                 <div className="w-full overflow-x-auto custom-scrollbar pb-4">
                     <div className="h-[350px] md:h-[400px] min-w-[800px] xl:min-w-[1000px]">
-                        <Bar data={dataSpkRelease} options={commonOptions} />
+                        <Bar data={dataSpkRelease} options={spkReleaseOptions} plugins={[spkReleasePercentPlugin]} />
                     </div>
                 </div>
             </div>
