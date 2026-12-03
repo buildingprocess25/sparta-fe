@@ -433,6 +433,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
     const commonOptions = {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: 'index' as const, intersect: false },
         plugins: {
             legend: { position: 'top' as const, labels: { font: { family: 'Geist' }, usePointStyle: true, padding: 20 } },
             tooltip: { backgroundColor: '#1e293b', padding: 12, titleFont: { family: 'Geist' }, bodyFont: { family: 'Geist' } }
@@ -445,7 +446,6 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ projects, isSu
 
     const spkReleaseOptions: ChartOptions<'bar'> = {
         ...commonOptions,
-        interaction: { mode: 'index' as const, intersect: false },
         plugins: {
             ...commonOptions.plugins,
             tooltip: {
